@@ -124,12 +124,18 @@ jobs:
 
       - name: Collect APK
         run: |
+          echo "== apk/aab anywhere =="
+          find . -not -path './.git/*' -name '*.apk' -exec ls -la {} +
+          find . -not -path './.git/*' -name '*.aab' -exec ls -la {} +
+          find /home/runner -name 'app.apk' -not -path '*/.gradle/*' -exec ls -la {} + 2>/dev/null || true
+          echo "== build/outputs =="
+          find . -path '*/build/outputs/*' -type f -exec ls -la {} +
           mkdir -p out
-          find . -path '*/build/outputs/*' -name '*.apk' -exec cp {} out/ \;
+          find . -not -path './out/*' -not -path './.git/*' -name '*.apk' -exec cp {} out/ \;
           ls -la out
 
       - uses: actions/upload-artifact@v4
         with:
           name: TimeGram-release-apk
-          path: out/*.apk
+          path: out/*
           if-no-files-found: error
