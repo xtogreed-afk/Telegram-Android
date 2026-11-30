@@ -69,6 +69,24 @@ jobs:
           if [ -z "$KS_B64" ]; then echo "KEYSTORE_BASE64 is empty"; exit 1; fi
           echo "$KS_B64" | base64 -d > TMessagesProj/config/release.keystore
 
+      # ВРЕМЕННЫЙ шаг диагностики подписи: удалить, когда сборка заработает
+      - name: Check keystore and passwords
+        env:
+          SP: ${{ secrets.KEYSTORE_PASSWORD }}
+          KP: ${{ secrets.KEY_PASSWORD }}
+          KA: ${{ secrets.KEY_ALIAS }}
+        run: |
+          KS=TMessagesProj/config/release.keystore
+          echo "keystore size: $(stat -c%s $KS) bytes"
+          echo "len SP=${#SP} KP=${#KP} KA=${#KA}"
+          keytool -list -keystore "$KS" -storepass "$SP" 2>&1 | sed 's/^/    /' || true
+          rm -f /tmp/t.p12
+          keytool -importkeystore -srckeystore "$KS" -srcstorepass "$SP" \
+            -srcalias "$KA" -srckeypass "$KP" \
+            -destkeystore /tmp/t.p12 -deststoretype PKCS12 \
+            -deststorepass testpass123 -destkeypass testpass123 -noprompt 2>&1 | sed 's/^/    /' || true
+          [ -f /tmp/t.p12 ] && echo "RESULT: key read OK" || echo "RESULT: key read FAILED"
+
       - name: Install ccache
         run: sudo apt-get install -y ccache
 
