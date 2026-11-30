@@ -1,0 +1,112 @@
+name: Build
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # TODO: свой package name (не org.telegram.messenger, иначе конфликт с официальным клиентом)
+  APP_PACKAGE: com.xtogreed.timegram
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Accept licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+
+      - name: Own API keys, package, arm64 only
+        env:
+          APP_ID: ${{ secrets.APP_ID }}
+          APP_HASH: ${{ secrets.APP_HASH }}
+        run: |
+          if [ -z "$APP_ID" ] || [ -z "$APP_HASH" ]; then
+            echo "Secret APP_ID or APP_HASH is empty"; exit 1
+          fi
+          F=TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java
+          sed -i "s/APP_ID = 4;/APP_ID = $APP_ID;/" $F
+          sed -i "s/APP_HASH = \"[0-9a-f]*\"/APP_HASH = \"$APP_HASH\"/" $F
+          # функции, работающие только на официальных ключах
+          sed -i 's/SUPPORTS_PASSKEYS = true/SUPPORTS_PASSKEYS = false/' $F
+          sed -i 's/SUPPORTS_FPNV = true/SUPPORTS_FPNV = false/' $F
+          sed -i 's/IS_BILLING_UNAVAILABLE = false/IS_BILLING_UNAVAILABLE = true/' $F
+          sed -i 's/CHECK_UPDATES = true/CHECK_UPDATES = false/' $F
+          sed -i "s/^APP_PACKAGE=.*/APP_PACKAGE=$APP_PACKAGE/" gradle.properties
+          sed -i 's/abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"/abiFilters "arm64-v8a"/' TMessagesProj_App/build.gradle
+          printf 'org.gradle.caching=true\norg.gradle.jvmargs=-Xmx5g -XX:+UseParallelGC\n' >> gradle.properties
+
+      - name: Own google-services.json
+        env:
+          GS_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GS_B64" ]; then
+            echo "$GS_B64" | base64 -d > TMessagesProj_App/google-services.json
+          fi
+
+      - name: Own release keystore
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then echo "KEYSTORE_BASE64 is empty"; exit 1; fi
+          echo "$KS_B64" | base64 -d > TMessagesProj/config/release.keystore
+
+      - name: Install ccache
+        run: sudo apt-get install -y ccache
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: ccache-${{ runner.os }}-
+
+      - name: Build signed release APK
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_DIR: /home/runner/.ccache
+          CCACHE_MAXSIZE: 2G
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_COMPILERCHECK: content
+          CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime
+        run: |
+          chmod +x gradlew
+          ./gradlew :TMessagesProj_App:assembleAfatRelease \
+            -Pandroid.injected.build.abi=arm64-v8a \
+            -PRELEASE_STORE_PASSWORD='${{ secrets.KEYSTORE_PASSWORD }}' \
+            -PRELEASE_KEY_ALIAS='${{ secrets.KEY_ALIAS }}' \
+            -PRELEASE_KEY_PASSWORD='${{ secrets.KEY_PASSWORD }}' \
+            --build-cache --stacktrace
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ runner.os }}-${{ github.run_id }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TimeGram-release-apk
+          path: |
+            **/build/outputs/**/*.apk
+            **/build/outputs/mapping/**/mapping.txt
