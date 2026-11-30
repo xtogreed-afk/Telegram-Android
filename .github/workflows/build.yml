@@ -122,9 +122,14 @@ jobs:
           path: ~/.ccache
           key: ccache-${{ runner.os }}-${{ github.run_id }}
 
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          find . -path '*/build/outputs/*' -name '*.apk' -exec cp {} out/ \;
+          ls -la out
+
       - uses: actions/upload-artifact@v4
         with:
           name: TimeGram-release-apk
-          path: |
-            **/build/outputs/**/*.apk
-            **/build/outputs/mapping/**/mapping.txt
+          path: out/*.apk
+          if-no-files-found: error
