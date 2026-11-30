@@ -11,7 +11,7 @@ concurrency:
 
 env:
   # TODO: свой package name (не org.telegram.messenger, иначе конфликт с официальным клиентом)
-  APP_PACKAGE: com.xtogreed.timegram
+  APP_PACKAGE: com.timegram.org
 
 jobs:
   build:
