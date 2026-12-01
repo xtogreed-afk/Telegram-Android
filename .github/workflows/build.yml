@@ -40,7 +40,7 @@ jobs:
           printf 'org.gradle.parallel=true\norg.gradle.caching=true\norg.gradle.jvmargs=-Xmx5g -XX:+UseParallelGC\n' >> gradle.properties
       - name: Own google-services.json
         env:
-          GS_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GS_B64: ${{ secrets.GOOGLE_SERVICES_B64 }}
         run: |
           if [ -n "$GS_B64" ]; then echo "$GS_B64" | base64 -d > TMessagesProj_App/google-services.json; fi
       - name: Install ccache
